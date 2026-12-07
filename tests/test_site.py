@@ -103,21 +103,63 @@ class SiteTests(unittest.TestCase):
                 self.assertEqual(links, expected)
 
     def test_verified_support_counts(self):
-        # Snapshot checked against the catalog and both published architectures
-        # on 2026-11-20. Update deliberately when refreshing the homepage counts.
+        # Snapshot checked against the validated pglayers source configuration
+        # and PG19 evaluation on 2026-12-07. Update with the homepage counts.
         rows = {r.attrs["data-pg"]: [c.text().strip() for c in r.elements("td")]
                 for r in self.home.elements("tr") if "data-pg" in r.attrs}
         self.assertEqual(list(rows), ["19", "18", "17"])
-        self.assertEqual(rows, {"19": ["62", "62", "24"],
-                                "18": ["84", "83", "31"],
-                                "17": ["84", "83", "31"]})
+        self.assertEqual(rows, {"19": ["69", "68", "27"],
+                                "18": ["85", "84", "31"],
+                                "17": ["85", "84", "31"]})
         text = self.home.text()
-        self.assertIn("84 extensions in the catalog", text)
+        self.assertIn("85 extensions in the catalog", text)
         self.assertIn("PostgreSQL 19 GA supported", text)
-        self.assertIn("31 on PG17/18 · 24 on PG19", text)
-        self.assertIn("83 on PG17/18 · 62 on PG19", text)
+        self.assertIn("31 on PG17/18 · 27 on PG19", text)
+        self.assertIn("84 on PG17/18 · 68 on PG19", text)
         self.assertIn("PG17/18 only, not PG19", text)
+        self.assertIn("69 compatible layers, with 16 still waiting", text)
         self.assertNotIn("all 80+", text)
+        self.assertNotIn("84 extensions in the catalog", text)
+        stats = [e.text() for e in self.home.elements("div")
+                 if e.attrs.get("class") == "stat-number"]
+        self.assertEqual(stats, ["85", "3", "2", "0"])
+        description = next(e.attrs["content"] for e in self.home.elements("meta")
+                           if e.attrs.get("name") == "description")
+        self.assertIn("85 pre-built PostgreSQL extensions", description)
+        self.assertIn("69 layers", description)
+        self.assertIn("68 extensions in Full and 27 in Azure", description)
+        examples = [pre.text() for pre in self.home.elements("pre")]
+        self.assertIn("# PostgreSQL 19 GA: 68 extensions, pre-configured", examples[0])
+        self.assertIn("# Azure profile on PG19: 27 extensions", examples[0])
+
+    def test_pg19_support_update_and_azure_blockers(self):
+        update = next(e for e in self.home.elements() if e.attrs.get("id") == "pg19-update")
+        self.assertEqual([code.text() for code in update.elements("code")],
+                         ["pg_duckdb", "jsquery", "pg_failover_slots", "pgsphere",
+                          "plprofiler", "tds_fdw", "pg_parquet"])
+        self.assertIn("1.2.2", update.text())
+        azure = next(e for e in self.home.elements() if e.attrs.get("id") == "azure-profile")
+        details = next(azure.elements("details"))
+        self.assertEqual([code.text() for code in details.elements("code")],
+                         ["age", "documentdb", "rum", "timescaledb"])
+        self.assertIn("All four lack PG19 PGDG packages", details.text())
+        self.assertIn("gateway ported to PG19", details.text())
+
+    def test_full_profile_conflict_and_duckdb_safety(self):
+        full = next(e for e in self.home.elements() if e.attrs.get("id") == "full-profile")
+        self.assertIn("pg_duckdb, pg_parquet", full.text())
+        self.assertIn("All supported majors keep pg_duckdb", full.text())
+        compatibility = next(e for e in self.home.elements()
+                             if e.attrs.get("id") == "duckdb-compatibility")
+        self.assertIn("duckdb.threads = 1", compatibility.text())
+        self.assertIn("without this pair retain upstream parallelism", compatibility.text())
+
+    def test_historical_pg19_post_keeps_release_counts(self):
+        post = self.pages[ROOT / "blog" / "2026-11-25-postgresql-19-support.html"].root
+        table = next(post.elements("table"))
+        rows = [[c.text() for c in row.elements("td")] for row in table.elements("tr")
+                if list(row.elements("td"))]
+        self.assertEqual(rows, [["62", "62", "24"], ["84", "83", "31"], ["84", "83", "31"]])
 
     def test_homepage_has_no_displayed_dates(self):
         self.assertFalse(list(self.home.elements("time")))
